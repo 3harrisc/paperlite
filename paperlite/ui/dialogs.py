@@ -81,9 +81,7 @@ class CompressWorker(QThread):
         self.done.emit()
 
 
-def compressed_name(path: str) -> str:
-    root, ext = os.path.splitext(path)
-    return f"{root}_compressed{ext or '.pdf'}"
+compressed_name = compress.compressed_name
 
 
 class CompressDialog(QDialog):
@@ -211,6 +209,8 @@ class CompressDialog(QDialog):
                     f"✅ {name}: {compress.human_size(r.original_bytes)} → "
                     f"{compress.human_size(r.compressed_bytes)} ({r.saved_percent:.0f}% smaller)"
                 )
+                lines += [f"<span style='color:{theme.TEXT_MUTED}'>&nbsp;&nbsp;&nbsp;{n}</span>" for n in r.notes
+                          if not n.startswith("Fonts")]
         if len(self.results) > 1 and total_before:
             lines.append(
                 f"<b>Total: {compress.human_size(total_before)} → {compress.human_size(total_after)} "

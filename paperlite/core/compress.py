@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 from dataclasses import dataclass, field
 
 import pymupdf
+
+from paperlite.core.fileutil import FileInUseError, make_temp, remove_quietly, replace_file
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,11 @@ def human_size(n: int) -> str:
     return f"{n} B"
 
 
+def compressed_name(path: str) -> str:
+    root, ext = os.path.splitext(path)
+    return f"{root}_compressed{ext or '.pdf'}"
+
+
 def compress_pdf(
     input_path: str,
     output_path: str,
@@ -89,6 +95,10 @@ def compress_pdf(
 
     ``output_path`` may be the same as ``input_path``. If compression would make
     the file bigger, the original is copied unchanged and ``kept_original`` is set.
+
+    When replacing the original isn't possible because another program has it
+    open, the smaller copy is saved as ``name_compressed.pdf`` instead (see
+    ``output_path`` on the result and its notes). No temp file is ever left behind.
     """
     p = PRESETS[preset] if isinstance(preset, str) else preset
     original = os.path.getsize(input_path)
@@ -116,8 +126,7 @@ def compress_pdf(
             notes.append("Fonts could not be subset.")
 
         out_dir = os.path.dirname(os.path.abspath(output_path)) or "."
-        fd, tmp = tempfile.mkstemp(suffix=".pdf", dir=out_dir)
-        os.close(fd)
+        tmp = make_temp(out_dir, ".pdf")
         try:
             doc.save(
                 tmp,
@@ -128,19 +137,31 @@ def compress_pdf(
                 clean=True,
                 use_objstms=1,
             )
-        except Exception:
-            os.remove(tmp)
+        except BaseException:
+            remove_quietly(tmp)
             raise
     finally:
         doc.close()
 
     new_size = os.path.getsize(tmp)
     if new_size >= original:
-        os.remove(tmp)
+        remove_quietly(tmp)
         if os.path.abspath(input_path) != os.path.abspath(output_path):
             shutil.copyfile(input_path, output_path)
         notes.append("This file is already well compressed, so it was left as it was.")
         return CompressResult(input_path, output_path, original, original, True, notes)
 
-    os.replace(tmp, output_path)
+    in_place = os.path.abspath(input_path) == os.path.abspath(output_path)
+    try:
+        replace_file(tmp, output_path, keep_src=in_place)
+    except FileInUseError:
+        if not in_place:
+            raise
+        # The original is open in another program, so it can't be replaced.
+        # Keep the work: save the smaller copy next to it instead.
+        fallback = compressed_name(input_path)
+        replace_file(tmp, fallback)
+        notes.append(f"{os.path.basename(input_path)} is open in another program, so it couldn't be replaced. "
+                     f"The smaller copy was saved as {os.path.basename(fallback)}.")
+        output_path = fallback
     return CompressResult(input_path, output_path, original, new_size, False, notes)

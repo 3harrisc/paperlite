@@ -21,12 +21,13 @@ import logging
 import os
 import re
 import statistics
-import tempfile
 import warnings
 from dataclasses import dataclass, field
 from typing import Callable
 
 import pymupdf
+
+from paperlite.core.fileutil import FileInUseError, write_via_temp
 
 from paperlite.core.scanedit import is_scanned, tessdata_dir
 
@@ -88,18 +89,10 @@ def _open(input_path: str, password: str | None) -> pymupdf.Document:
 def _save_via_temp(output_path: str, write: Callable[[str], None]) -> None:
     """Write to a temp file next to the output, then swap it in, so a failed
     conversion never leaves half a file (or wipes the previous one)."""
-    out_dir = os.path.dirname(os.path.abspath(output_path)) or "."
-    fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(output_path)[1], dir=out_dir)
-    os.close(fd)
     try:
-        write(tmp)
-        os.replace(tmp, output_path)
-    except PermissionError as e:
-        raise OSError(f"Couldn't save {os.path.basename(output_path)}. If it's open in Word or Excel, "
-                      "close it and try again.") from e
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+        write_via_temp(output_path, write)
+    except FileInUseError as e:
+        raise FileInUseError(output_path, "If it's open in Word or Excel, close it and try again.") from e.__cause__
 
 
 @dataclass
