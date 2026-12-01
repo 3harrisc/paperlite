@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write  # needed to publish releases
 
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
@@ -66,9 +70,35 @@ jobs:
           name: PaperLite-PDF-Setup
           path: installer/Output/*.exe
 
+      # A release you publish by hand on GitHub (tag v*) gets the installer attached.
       - name: Attach installer to GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: installer/Output/*.exe
           generate_release_notes: true
+
+      # Automatic releases: when a push to main carries a version (paperlite/__init__.py)
+      # that has no release yet, publish one with the installer. Other pushes just build.
+      - name: Is this a new version?
+        id: rel
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 500 --json tagName --jq '.[].tagName' > tags.txt
+          new=$(python installer/release_needed.py "${{ steps.ver.outputs.v }}" < tags.txt)
+          echo "Version ${{ steps.ver.outputs.v }}: new release needed = $new"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        if: steps.rel.outputs.new == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          name: PaperLite PDF ${{ steps.ver.outputs.v }}
+          files: installer/Output/*.exe
+          generate_release_notes: true
+          make_latest: true

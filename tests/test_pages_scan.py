@@ -190,3 +190,17 @@ def test_short_tags_mean_the_same_version():
     assert not updater.is_newer("v0.4.0", "0.4")
     assert not updater.is_newer("v0.4", "0.4.0")
     assert updater.is_newer("v0.4", "0.3.0")
+
+
+def test_auto_release_only_for_new_versions():
+    import importlib.util
+    import pathlib
+
+    spec = importlib.util.spec_from_file_location(
+        "release_needed", pathlib.Path(__file__).parent.parent / "installer" / "release_needed.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.release_needed("0.3.3", ["v0.3.0", "v0.3.2"])
+    assert not mod.release_needed("0.3.2", ["v0.3.0", "v0.3.2"])
+    assert not mod.release_needed("0.4.0", ["v0.4"])  # short tag counts as the same release
+    assert mod.release_needed("1.0.0", [])
