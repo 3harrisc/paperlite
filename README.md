@@ -43,21 +43,15 @@ One-time setup:
 1. Put the repo on GitHub. It must be **public** for the update check to work without a login. With a private repo you can publish releases to a separate public repo.
 2. In `paperlite/__init__.py`, set `UPDATE_REPO = "your-github-name/paperlite"`.
 
-To ship a new version:
+To ship a new version, change `__version__` in `paperlite/__init__.py` (for example to `"0.4.0"`) and merge that into `main`. That's all:
 
-1. Change `__version__` in `paperlite/__init__.py`, e.g. `"0.3.0"`.
-2. Commit and push.
-3. Tag it and push the tag (run this in Git Bash or a terminal):
+1. GitHub Actions runs the tests and builds the installer.
+2. It sees that version 0.4.0 has no release yet, so it creates the `v0.4.0` tag and publishes the **Release** with the installer attached and release notes generated from the merged PRs.
+3. Within a day, every installed copy offers the update. People can also use **Menu → Check for updates…** at any time.
 
-   ```bash
-   git tag v0.3.0
-   ```
+Merges that don't change the version build as normal and publish nothing. A version is never released twice: `v0.4` and `v0.4.0` count as the same release.
 
-   ```bash
-   git push origin v0.3.0
-   ```
-
-GitHub Actions builds the installer and publishes a **Release** with it attached. Within a day, every installed copy offers the update. People can also use **Menu → Check for updates…** at any time. The build fails if the tag and `__version__` don't match, so you can't publish a mislabelled version.
+You can still publish a release by hand on GitHub (Releases → Draft a new release, tag `v0.4.0`). The build then attaches the installer to it. The build fails if the tag doesn't match `__version__`, so you can't publish a mislabelled version.
 
 ## Code signing (optional, recommended before sharing widely)
 
