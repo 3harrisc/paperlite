@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
-import tempfile
 import time
 
 import pymupdf
@@ -31,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from paperlite import UPDATE_REPO, __version__
 from paperlite.core import compress, forms, pages, scanedit, textedit, updater
+from paperlite.core.fileutil import write_via_temp
 from paperlite.core.history import History
 from paperlite.ui import theme
 from paperlite.ui.convert_dialog import ConvertDialog
@@ -460,7 +459,7 @@ class MainWindow(QMainWindow):
 
     def open_file(self, path: str) -> bool:
         try:
-            doc = pymupdf.open(path)
+            doc = self._load(path)
         except Exception as e:
             QMessageBox.critical(self, APP_NAME, f"Couldn't open this file.\n\n{e}")
             return False
@@ -482,6 +481,15 @@ class MainWindow(QMainWindow):
         else:
             self._set_section(self.section)
         return True
+
+    @staticmethod
+    def _load(path: str) -> pymupdf.Document:
+        """Open a PDF from memory. PyMuPDF otherwise keeps the file open, and on
+        Windows an open file can't be replaced, so compressing or saving over
+        it would fail with "Access is denied" (WinError 5)."""
+        with open(path, "rb") as f:
+            data = f.read()
+        return pymupdf.open(stream=data, filetype="pdf")
 
     def _reload(self, keep_page: int = 0, fit: bool = False):
         """Rebuild every view of the document (after open, undo, page changes)."""
@@ -530,26 +538,15 @@ class MainWindow(QMainWindow):
             grid.item(i).setIcon(ic)
 
     def _write(self, target: str):
+        """Save to ``target`` through a temp file, so a failed save never damages it."""
         same = self.path and os.path.abspath(target) == os.path.abspath(self.path)
-        if same and self.doc.name and os.path.abspath(self.doc.name) == os.path.abspath(target) \
-                and self.doc.can_save_incrementally():
-            self.doc.save(target, incremental=True, encryption=pymupdf.PDF_ENCRYPT_KEEP)
-            return
-        fd, tmp = tempfile.mkstemp(suffix=".pdf", dir=os.path.dirname(os.path.abspath(target)))
-        os.close(fd)
-        try:
-            self.doc.save(tmp, garbage=3, deflate=True)
-        except Exception:
-            os.remove(tmp)
-            raise
+        write_via_temp(target, lambda tmp: self.doc.save(tmp, garbage=3, deflate=True))
         if same:
+            # reload what was written, so the open document matches the file
             page = self.view.current_page()
             self.doc.close()
-            os.replace(tmp, target)
-            self.doc = pymupdf.open(target)
+            self.doc = self._load(target)
             self._reload(page)
-        else:
-            shutil.move(tmp, target)
 
     def save(self) -> bool:
         if not self.doc:
