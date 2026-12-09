@@ -57,6 +57,7 @@ struct Shared {
     bool cancel = false;
     bool loaded = false;
     HRESULT error = S_OK;
+    bool passwordProtected = false;  // load failed and the file has an /Encrypt entry
     std::vector<std::pair<float, float>> sizes;  // page width/height
     std::map<int, std::shared_ptr<PageBitmap>> cache;
     std::list<int> lru;  // most recently rendered first
@@ -67,6 +68,11 @@ struct Shared {
         if (hwnd) PostMessageW(hwnd, WM_APP_UPDATE, 0, 0);
     }
 };
+
+bool HasEncryptEntry(const std::vector<uint8_t>& data) {
+    static const char needle[] = "/Encrypt";
+    return std::search(data.begin(), data.end(), needle, needle + sizeof(needle) - 1) != data.end();
+}
 
 std::shared_ptr<PageBitmap> ParseBmp(std::vector<uint8_t>&& bytes) {
     if (bytes.size() < sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) || bytes[0] != 'B' || bytes[1] != 'M')
@@ -116,11 +122,13 @@ void RenderLoop(const std::shared_ptr<Shared>& s) {
     } catch (hresult_error const& e) {
         std::lock_guard lock(s->m);
         s->error = FAILED(e.code()) ? static_cast<HRESULT>(e.code()) : E_FAIL;
+        s->passwordProtected = HasEncryptEntry(s->data);
         s->NotifyLocked();
         return;
     } catch (...) {
         std::lock_guard lock(s->m);
         s->error = E_FAIL;
+        s->passwordProtected = HasEncryptEntry(s->data);
         s->NotifyLocked();
         return;
     }
@@ -212,6 +220,10 @@ struct PreviewView {
     std::wstring status;
 };
 
+bool IsPasswordError(HRESULT error, bool passwordProtected) {
+    return passwordProtected || error == HRESULT_FROM_WIN32(ERROR_WRONG_PASSWORD);
+}
+
 int PageHeight(int availableWidth, const std::pair<float, float>& size) {
     return std::max(1, static_cast<int>(availableWidth * size.second / size.first));
 }
@@ -224,8 +236,12 @@ void UpdateStatus(PreviewView* v, HWND hwnd) {
     std::wstring status;
     {
         std::lock_guard lock(v->s->m);
-        if (FAILED(v->s->error))
-            status = v->s->error == HRESULT_FROM_WIN32(ERROR_WRONG_PASSWORD) ? L"password protected" : L"cannot preview";
+        if (FAILED(v->s->error)) {
+            wchar_t code[16];
+            swprintf_s(code, L"0x%08lX", static_cast<unsigned long>(v->s->error));
+            status = (IsPasswordError(v->s->error, v->s->passwordProtected) ? L"password protected (" : L"cannot preview (") +
+                     std::wstring(code) + L")";
+        }
         else if (v->s->loaded)
             status = L"loaded " + std::to_wstring(v->s->sizes.size()) + L" pages";
         else
@@ -310,18 +326,20 @@ void Paint(PreviewView* v, HWND hwnd, HDC target) {
     DeleteObject(background);
 
     bool loaded = false;
+    bool passwordProtected = false;
     HRESULT error = S_OK;
     std::vector<std::pair<float, float>> sizes;
     {
         std::lock_guard lock(v->s->m);
         loaded = v->s->loaded;
         error = v->s->error;
+        passwordProtected = v->s->passwordProtected;
         sizes = v->s->sizes;
     }
 
     if (FAILED(error)) {
         DrawMessage(dc, rc,
-                    error == HRESULT_FROM_WIN32(ERROR_WRONG_PASSWORD)
+                    IsPasswordError(error, passwordProtected)
                         ? L"This PDF is password protected, so it can't be previewed.\nDouble-click the attachment to open it."
                         : L"This PDF can't be previewed.\nDouble-click the attachment to open it.",
                     v->text);
