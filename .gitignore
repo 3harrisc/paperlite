@@ -9,3 +9,4 @@ macos/build/
 macos/**/xcuserdata/
 macos/**/*.xcworkspace/xcuserdata/
 .DS_Store
+build/preview-*/

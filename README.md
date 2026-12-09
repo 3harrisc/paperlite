@@ -16,6 +16,17 @@ A clean, fast PDF app for Windows, similar to Acrobat, focused on the features p
 - Undo/redo for everything, page thumbnails, zoom, print, drag-and-drop, recent files and password-protected PDFs.
 - **Automatic updates**: the app tells you when a new version is out and installs it in one click.
 
+## PDF previews in Outlook and File Explorer
+
+Classic Outlook (and File Explorer's preview pane) can only preview a PDF if a PDF "preview handler" is installed. Without one, Outlook says *"This file cannot be previewed because there is no previewer installed for it"*.
+
+The installer adds one (the **"Preview PDF attachments in Outlook…"** option, ticked by default). After installing, restart Outlook and click a PDF attachment: it shows inline, and you can scroll through the pages. Double-click still opens it in PaperLite (or your default PDF app).
+
+- It installs per user and needs no admin rights. Some companies switch off attachment previews with a group policy; if so, previews stay off.
+- Pages are drawn by the PDF engine built into Windows 10/11. Password-protected or damaged PDFs show a short message instead.
+- Both 64-bit and 32-bit versions are installed, because 32-bit Office only uses 32-bit previewers.
+- The code is in `shell/PreviewHandler/` (C++). The Windows build compiles it and runs `preview_smoke.exe`, which loads it the same way Outlook does and checks that pages appear.
+
 ## Making the .exe installer
 
 ### Option A: on your Windows PC (simplest)

@@ -32,6 +32,28 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
 
+      - name: Build PDF preview handler for Outlook / Explorer (64- and 32-bit)
+        shell: pwsh
+        run: |
+          foreach ($arch in @("x64", "Win32")) {
+            cmake -S shell/PreviewHandler -B "build/preview-$arch" -A $arch
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cmake --build "build/preview-$arch" --config Release
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Test PDF preview handler
+        shell: bash
+        run: |
+          python shell/PreviewHandler/test/make_samples.py build/preview-samples
+          for arch in x64 Win32; do
+            for case in "sample.pdf loaded" "locked.pdf password" "broken.pdf cannot"; do
+              set -- $case
+              echo "== $arch: $1 (expect $2)"
+              "build/preview-$arch/Release/preview_smoke.exe" "build/preview-$arch/Release/PaperLitePreview.dll" "build/preview-samples/$1" "$2"
+            done
+          done
+
       - name: Build app with PyInstaller
         run: pyinstaller --noconfirm paperlite.spec
 
