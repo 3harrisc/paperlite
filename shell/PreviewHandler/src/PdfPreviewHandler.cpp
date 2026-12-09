@@ -251,7 +251,7 @@ void Layout(PreviewView* v, HWND hwnd) {
     int y = kMargin;
     for (const auto& size : sizes) y += PageHeight(available, size) + kGap;
     v->contentHeight = sizes.empty() ? 0 : y - kGap + kMargin;
-    int maxScroll = std::max(0, v->contentHeight - rc.bottom);
+    int maxScroll = std::max(0, v->contentHeight - static_cast<int>(rc.bottom));
     v->scroll = std::clamp(v->scroll, 0, maxScroll);
 
     SCROLLINFO si{sizeof(si)};
@@ -266,7 +266,7 @@ void Layout(PreviewView* v, HWND hwnd) {
 void ScrollTo(PreviewView* v, HWND hwnd, int position) {
     RECT rc{};
     GetClientRect(hwnd, &rc);
-    int maxScroll = std::max(0, v->contentHeight - rc.bottom);
+    int maxScroll = std::max(0, v->contentHeight - static_cast<int>(rc.bottom));
     position = std::clamp(position, 0, maxScroll);
     if (position == v->scroll) return;
     v->scroll = position;
